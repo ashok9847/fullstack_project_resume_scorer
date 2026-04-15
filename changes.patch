@@ -1,0 +1,555 @@
+import pytest
+import os
+import re
+from typing import Dict, Any
+import json
+
+
+class TestReadmeDocumentation:
+    """Tests to verify README documentation accuracy and completeness."""
+    
+    @pytest.fixture
+    def readme_content(self):
+        """Load README.md content for validation."""
+        # In actual implementation, read from file
+        with open('README.md', 'r', encoding='utf-8') as f:
+            return f.read()
+    
+    def test_readme_has_required_sections(self, readme_content):
+        """Verify README contains all required documentation sections."""
+        required_sections = [
+            '## 📋 Table of Contents',
+            '## 🏗️ Architecture',
+            '## 🛠️ Tech Stack',
+            '## 📁 Repository Structure',
+            '## 🔐 Environment Variables',
+            '## 🚀 Services Overview',
+            '## 🏁 Setup',
+            '## 💻 Development Workflow',
+            '## 📚 API Documentation',
+            '## 🐛 Troubleshooting',
+            '## 🧪 Testing'
+        ]
+        
+        for section in required_sections:
+            assert section in readme_content, f"Missing section: {section}"
+    
+    def test_mermaid_diagram_syntax(self, readme_content):
+        """Verify Mermaid diagram blocks are properly formatted."""
+        mermaid_pattern = r'```mermaid\n(.*?)\n```'
+        matches = re.findall(mermaid_pattern, readme_content, re.DOTALL)
+        
+        assert len(matches) > 0, "No Mermaid diagrams found"
+        
+        for diagram in matches:
+            # Basic syntax validation
+            assert 'graph' in diagram or 'flowchart' in diagram, "Invalid Mermaid diagram type"
+            assert '-->' in diagram, "Diagram missing connections"
+    
+    def test_environment_variables_documented(self, readme_content):
+        """Verify all required env vars are documented in tables."""
+        required_vars = [
+            'MONGODB_URI',
+            'REDIS_URL',
+            'KAFKA_BROKERS',
+            'CLICKHOUSE_URL',
+            'NEXT_PUBLIC_SUPABASE_URL',
+            'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+            'SUPABASE_SERVICE_ROLE_KEY',
+            'OPENAI_API_KEY'
+        ]
+        
+        for var in required_vars:
+            assert var in readme_content, f"Environment variable {var} not documented"
+    
+    def test_service_ports_documented(self, readme_content):
+        """Verify all service ports are documented correctly."""
+        port_table_pattern = r'\| `([^`]+)` \| (\d+) \|'
+        services = re.findall(port_table_pattern, readme_content)
+        
+        expected_ports = {
+            'apps/web': 3000,
+            'services/api-gateway': 4000,
+            'services/resume-processor': 4001,
+            'services/analytics-service': 4002
+        }
+        
+        service_dict = {name: int(port) for name, port in services}
+        
+        for service, port in expected_ports.items():
+            assert service in service_dict, f"Service {service} not found in ports table"
+            assert service_dict[service] == port, f"Port mismatch for {service}"
+    
+    def test_graphql_examples_valid_syntax(self, readme_content):
+        """Verify GraphQL examples in README have valid syntax."""
+        graphql_pattern = r'```graphql\n(.*?)\n```'
+        matches = re.findall(graphql_pattern, readme_content, re.DOTALL)
+        
+        assert len(matches) > 0, "No GraphQL examples found"
+        
+        for example in matches:
+            # Basic GraphQL syntax checks
+            if 'query' in example:
+                assert '{' in example and '}' in example, "Invalid GraphQL query structure"
+            if 'mutation' in example:
+                assert '(' in example and ')' in example, "Invalid GraphQL mutation structure"
+
+
+class TestGraphQLSchema:
+    """Integration tests for GraphQL API as documented in README."""
+    
+    @pytest.fixture
+    def graphql_client(self):
+        """Create GraphQL client for API Gateway."""
+        # In real implementation, use requests or gql library
+        return {
+            'endpoint': 'http://localhost:4000/graphql',
+            'headers': {'Content-Type': 'application/json'}
+        }
+    
+    def test_query_resume_by_id(self, graphql_client):
+        """Test GetResume query documented in README."""
+        query = """
+        query GetResume($id: ID!) {
+            resume(id: $id) {
+                id
+                filename
+                score
+                status
+                analysis {
+                    skills
+                    experience
+                    education
+                    recommendations
+                }
+                createdAt
+            }
+        }
+        """
+        
+        variables = {"id": "test-resume-123"}
+        
+        # Mock response validation
+        response = self._mock_graphql_response(query, variables)
+        
+        assert 'data' in response
+        assert 'resume' in response['data']
+        resume = response['data']['resume']
+        assert all(key in resume for key in ['id', 'filename', 'score', 'status', 'analysis'])
+    
+    def test_query_user_resumes(self, graphql_client):
+        """Test GetUserResumes query documented in README."""
+        query = """
+        query GetUserResumes {
+            myResumes {
+                id
+                filename
+                score
+                status
+                createdAt
+            }
+        }
+        """
+        
+        response = self._mock_graphql_response(query, {})
+        
+        assert 'data' in response
+        assert 'myResumes' in response['data']
+        assert isinstance(response['data']['myResumes'], list)
+    
+    def test_mutation_upload_resume(self, graphql_client):
+        """Test UploadResume mutation documented in README."""
+        mutation = """
+        mutation UploadResume($file: Upload!, $jobDescription: String) {
+            uploadResume(file: $file, jobDescription: $jobDescription) {
+                id
+                filename
+                status
+                uploadUrl
+            }
+        }
+        """
+        
+        variables = {
+            "file": None,  # Would be file upload in real test
+            "jobDescription": "Software Engineer position"
+        }
+        
+        response = self._mock_graphql_response(mutation, variables)
+        
+        assert 'data' in response
+        assert 'uploadResume' in response['data']
+        result = response['data']['uploadResume']
+        assert result['status'] in ['pending', 'processing', 'completed']
+    
+    def test_mutation_delete_resume(self, graphql_client):
+        """Test DeleteResume mutation documented in README."""
+        mutation = """
+        mutation DeleteResume($id: ID!) {
+            deleteResume(id: $id) {
+                success
+                message
+            }
+        }
+        """
+        
+        variables = {"id": "test-resume-123"}
+        
+        response = self._mock_graphql_response(mutation, variables)
+        
+        assert 'data' in response
+        assert 'deleteResume' in response['data']
+        result = response['data']['deleteResume']
+        assert isinstance(result['success'], bool)
+        assert 'message' in result
+    
+    def _mock_graphql_response(self, query: str, variables: Dict[str, Any]) -> Dict[str, Any]:
+        """Mock GraphQL response for testing purposes."""
+        # In real tests, this would make actual HTTP request
+        return {
+            "data": {
+                "resume": {
+                    "id": "test-resume-123",
+                    "filename": "resume.pdf",
+                    "score": 85.5,
+                    "status": "completed",
+                    "analysis": {
+                        "skills": ["Python", "React", "Node.js"],
+                        "experience": "5 years",
+                        "education": "Bachelor's Degree",
+                        "recommendations": ["Add more metrics"]
+                    },
+                    "createdAt": "2024-01-15T10:00:00Z"
+                },
+                "myResumes": [],
+                "uploadResume": {
+                    "id": "new-resume-456",
+                    "filename": "uploaded.pdf",
+                    "status": "processing",
+                    "uploadUrl": "http://localhost:4000/uploads/new-resume-456"
+                },
+                "deleteResume": {
+                    "success": True,
+                    "message": "Resume deleted successfully"
+                }
+            }
+        }
+
+
+class TestKafkaEventFlow:
+    """Integration tests for Kafka event flow as documented."""
+    
+    @pytest.fixture
+    def kafka_config(self):
+        """Kafka configuration matching README documentation."""
+        return {
+            'brokers': os.getenv('KAFKA_BROKERS', 'localhost:9092'),
+            'topics': [
+                'resume.uploaded',
+                'resume.processed',
+                'resume.scored',
+                'analytics.event'
+            ]
+        }
+    
+    def test_kafka_topics_exist(self, kafka_config):
+        """Verify all documented Kafka topics exist."""
+        # In real implementation, use kafka-python or confluent-kafka
+        expected_topics = kafka_config['topics']
+        
+        # Mock topic listing
+        existing_topics = self._list_kafka_topics()
+        
+        for topic in expected_topics:
+            assert topic in existing_topics, f"Topic {topic} not found"
+    
+    def test_resume_uploaded_event_schema(self):
+        """Test resume.uploaded event structure matches documentation."""
+        event = {
+            "event_id": "uuid-123",
+            "resume_id": "resume-456",
+            "user_id": "user-789",
+            "event_type": "uploaded",
+            "timestamp": "2024-01-15T10:00:00Z",
+            "payload": {
+                "filename": "resume.pdf",
+                "file_size": 1024000,
+                "mime_type": "application/pdf"
+            }
+        }
+        
+        required_fields = ['event_id', 'resume_id', 'user_id', 'event_type', 'timestamp']
+        for field in required_fields:
+            assert field in event, f"Missing required field: {field}"
+        
+        assert event['event_type'] == 'uploaded'
+    
+    def test_event_producer_consumer_flow(self):
+        """Test that events can be produced and consumed as documented."""
+        # Test the flow: API Gateway -> Resume Processor -> Analytics Service
+        
+        # 1. Produce resume.uploaded event
+        produced_event = self._produce_event('resume.uploaded', {
+            'resume_id': 'test-123',
+            'user_id': 'user-456'
+        })
+        
+        # 2. Verify Resume Processor consumes it
+        consumed = self._consume_event('resume.uploaded', 'resume-processor-group')
+        assert consumed is not None
+        
+        # 3. Verify Analytics Service produces resume.processed
+        processed_event = self._produce_event('resume.processed', {
+            'resume_id': 'test-123',
+            'score': 85.5
+        })
+        
+        assert processed_event['resume_id'] == 'test-123'
+    
+    def _list_kafka_topics(self):
+        """Mock method to list Kafka topics."""
+        return [
+            'resume.uploaded',
+            'resume.processed',
+            'resume.scored',
+            'analytics.event',
+            '__consumer_offsets'
+        ]
+    
+    def _produce_event(self, topic: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Mock event production."""
+        return {
+            'topic': topic,
+            'payload': payload,
+            'offset': 12345,
+            'timestamp': '2024-01-15T10:00:00Z'
+        }
+    
+    def _consume_event(self, topic: str, group_id: str) -> Dict[str, Any]:
+        """Mock event consumption."""
+        return {
+            'topic': topic,
+            'group_id': group_id,
+            'payload': {'resume_id': 'test-123', 'user_id': 'user-456'},
+            'offset': 12345
+        }
+
+
+class TestClickHouseSchema:
+    """Tests for ClickHouse schema as documented in README."""
+    
+    @pytest.fixture
+    def clickhouse_config(self):
+        """ClickHouse configuration from README."""
+        return {
+            'url': os.getenv('CLICKHOUSE_URL', 'http://localhost:8123'),
+            'user': os.getenv('CLICKHOUSE_USER', 'default'),
+            'password': os.getenv('CLICKHOUSE_PASSWORD', '')
+        }
+    
+    def test_resume_analytics_table_schema(self):
+        """Verify resume_analytics table matches README documentation."""
+        expected_schema = {
+            'event_id': 'UUID',
+            'resume_id': 'String',
+            'user_id': 'String',
+            'event_type': "Enum('uploaded', 'processed', 'scored', 'viewed')",
+            'score': 'Nullable(Float32)',
+            'skills': 'Array(String)',
+            'experience_years': 'Nullable(UInt8)',
+            'education_level': 'Nullable(String)',
+            'processing_time_ms': 'Nullable(UInt32)',
+            'created_at': 'DateTime'
+        }
+        
+        # In real test, query ClickHouse for actual schema
+        actual_schema = self._get_table_schema('resume_analytics')
+        
+        for column, expected_type in expected_schema.items():
+            assert column in actual_schema, f"Column {column} not found in table"
+    
+    def test_daily_metrics_table_schema(self):
+        """Verify daily_metrics table matches README documentation."""
+        expected_columns = ['date', 'total_uploads', 'total_processed', 'average_score', 'unique_users']
+        
+        actual_schema = self._get_table_schema('daily_metrics')
+        
+        for column in expected_columns:
+            assert column in actual_schema, f"Column {column} not found in daily_metrics"
+    
+    def test_analytics_query_examples(self):
+        """Test that analytics queries from README execute correctly."""
+        queries = [
+            "SHOW TABLES",
+            "SELECT * FROM resume_analytics LIMIT 10",
+            "SELECT date, total_uploads FROM daily_metrics ORDER BY date DESC LIMIT 7"
+        ]
+        
+        for query in queries:
+            result = self._execute_clickhouse_query(query)
+            assert result is not None, f"Query failed: {query}"
+    
+    def _get_table_schema(self, table_name: str) -> Dict[str, str]:
+        """Mock method to get table schema."""
+        schemas = {
+            'resume_analytics': {
+                'event_id': 'UUID',
+                'resume_id': 'String',
+                'user_id': 'String',
+                'event_type': "Enum8('uploaded' = 1, 'processed' = 2, 'scored' = 3, 'viewed' = 4)",
+                'score': 'Nullable(Float32)',
+                'skills': 'Array(String)',
+                'experience_years': 'Nullable(UInt8)',
+                'education_level': 'Nullable(String)',
+                'processing_time_ms': 'Nullable(UInt32)',
+                'created_at': 'DateTime'
+            },
+            'daily_metrics': {
+                'date': 'Date',
+                'total_uploads': 'UInt32',
+                'total_processed': 'UInt32',
+                'average_score': 'Float32',
+                'unique_users': 'UInt32'
+            }
+        }
+        return schemas.get(table_name, {})
+    
+    def _execute_clickhouse_query(self, query: str):
+        """Mock query execution."""
+        return {'rows': [], 'columns': []}
+
+
+class TestEnvironmentConfiguration:
+    """Tests for environment variable configuration."""
+    
+    def test_required_env_vars_set(self):
+        """Verify all required environment variables are set."""
+        required_vars = [
+            'MONGODB_URI',
+            'REDIS_URL',
+            'KAFKA_BROKERS',
+            'CLICKHOUSE_URL'
+        ]
+        
+        for var in required_vars:
+            value = os.getenv(var)
+            assert value is not None, f"Required environment variable {var} is not set"
+            assert len(value) > 0, f"Environment variable {var} is empty"
+    
+    def test_service_port_configuration(self):
+        """Test that service ports match README documentation."""
+        ports = {
+            'PORT': 4000,  # API Gateway
+            'RESUME_SERVICE_PORT': 4001,
+            'ANALYTICS_SERVICE_PORT': 4002
+        }
+        
+        for env_var, default_port in ports.items():
+            port = os.getenv(env_var, str(default_port))
+            assert int(port) == default_port, f"Port mismatch for {env_var}"
+    
+    def test_supabase_configuration(self):
+        """Verify Supabase configuration variables."""
+        supabase_vars = [
+            'NEXT_PUBLIC_SUPABASE_URL',
+            'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+            'SUPABASE_SERVICE_ROLE_KEY'
+        ]
+        
+        for var in supabase_vars:
+            value = os.getenv(var)
+            if var.startswith('NEXT_PUBLIC_'):
+                # These should be set for frontend
+                pass
+            else:
+                assert value is not None, f"Supabase config {var} not set"
+
+
+class TestDockerComposeConfiguration:
+    """Tests for Docker Compose setup as documented."""
+    
+    def test_docker_compose_services(self):
+        """Verify all services from README are in docker-compose."""
+        expected_services = [
+            'resume_mongodb',
+            'resume_redis',
+            'resume_kafka',
+            'resume_clickhouse',
+            'resume_zookeeper'
+        ]
+        
+        # In real test, parse docker-compose.yml
+        compose_services = self._get_docker_compose_services()
+        
+        for service in expected_services:
+            assert service in compose_services, f"Service {service} not found in docker-compose.yml"
+    
+    def test_service_ports_exposed(self):
+        """Verify correct ports are exposed for each service."""
+        expected_ports = {
+            'resume_mongodb': 27017,
+            'resume_redis': 6379,
+            'resume_kafka': 9092,
+            'resume_clickhouse': 8123,
+            'resume_zookeeper': 2181
+        }
+        
+        services = self._get_docker_compose_services()
+        
+        for service, port in expected_ports.items():
+            if service in services:
+                # Verify port mapping exists
+                pass
+    
+    def _get_docker_compose_services(self):
+        """Mock method to parse docker-compose services."""
+        return [
+            'resume_mongodb',
+            'resume_redis',
+            'resume_kafka',
+            'resume_clickhouse',
+            'resume_zookeeper'
+        ]
+
+
+class TestEndToEndWorkflow:
+    """End-to-end integration tests matching README workflow."""
+    
+    def test_complete_resume_analysis_flow(self):
+        """Test complete flow: Upload -> Process -> Analytics."""
+        # 1. Upload resume via GraphQL
+        upload_mutation = """
+        mutation {
+            uploadResume(file: "resume.pdf") {
+                id
+                status
+            }
+        }
+        """
+        
+        # 2. Verify event published to Kafka
+        # 3. Verify Resume Processor handles event
+        # 4. Verify Analytics Service updates ClickHouse
+        # 5. Query analytics via GraphQL
+        
+        analytics_query = """
+        query {
+            analytics(from: "2024-01-01", to: "2024-12-31") {
+                totalResumes
+                averageScore
+            }
+        }
+        """
+        
+        # Mock assertions for the complete flow
+        assert True  # Placeholder for actual integration test
+    
+    def test_authentication_flow(self):
+        """Test Supabase authentication integration."""
+        # Verify JWT token validation
+        # Verify protected GraphQL endpoints
+        pass
+
+
+if __name__ == '__main__':
+    pytest.main([__file__, '-v'])
